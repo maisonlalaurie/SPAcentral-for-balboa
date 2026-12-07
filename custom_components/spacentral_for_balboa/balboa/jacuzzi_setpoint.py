@@ -30,13 +30,42 @@ class JacuzziSetpoint:
         expected: int | None = None
         first_step = True
         repeated = False
+        resumed = False
+        made_progress = False
+        last_report_at: float | None = None
         progress_deadline = monotonic() + 20
         try:
             async with asyncio.timeout(300):
                 await transport.connect()
                 while active():
                     remaining = progress_deadline - monotonic()
-                    chunk = await asyncio.wait_for(transport.read(), remaining)
+                    try:
+                        if remaining <= 0:
+                            raise TimeoutError
+                        chunk = await asyncio.wait_for(transport.read(), remaining)
+                    except TimeoutError as err:
+                        if not active():
+                            return
+                        if made_progress and not resumed:
+                            # The outstanding step may already have landed. Read
+                            # from a fresh connection before deciding to press again.
+                            await transport.close()
+                            reader.reset()
+                            resumed = True
+                            await transport.connect()
+                            progress_deadline = monotonic() + 20
+                            last_report_at = None
+                            # Permit one additional press only on a fresh
+                            # unchanged report; keep the expected-step check.
+                            repeated = False
+                            continue
+                        if last_report_at is None:
+                            reason = "No valid encrypted status received on this connection."
+                        elif monotonic() - last_report_at >= 8:
+                            reason = "Encrypted status reports stopped arriving."
+                        else:
+                            reason = "Status reports continued but the setpoint stopped advancing."
+                        raise TimeoutError(reason) from err
                     if not chunk:
                         raise ConnectionError("Spa disconnected during adjustment.")
                     latest = None
@@ -46,6 +75,7 @@ class JacuzziSetpoint:
                             latest = reading
                     if latest is None or not active():
                         continue
+                    last_report_at = monotonic()
                     update(latest)
                     current = latest.target_raw
                     if current == target:
@@ -56,6 +86,7 @@ class JacuzziSetpoint:
                         if current != expected:
                             raise ValueError("Setpoint changed unexpectedly. Check the panel.")
                         previous = None
+                        made_progress = True
                         first_step = False
                         repeated = False
                         progress_deadline = monotonic() + 20

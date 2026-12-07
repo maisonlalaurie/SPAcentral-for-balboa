@@ -25,6 +25,8 @@ class SetpointTests(IsolatedAsyncioTestCase):
         async def read():
             ticks[0] += 1.0
             value = next(frames, None)
+            if isinstance(value, Exception):
+                raise value
             return report(value) if value is not None else b""
         stream.read.side_effect = read
         sent = []
@@ -35,7 +37,8 @@ class SetpointTests(IsolatedAsyncioTestCase):
                 await JacuzziSetpoint().adjust(stream, target, active, states.append)
             finally:
                 self.sent = sent
-                stream.close.assert_awaited_once()
+                self.connections = stream.connect.await_count
+                self.assertEqual(stream.close.await_count, self.connections)
         return states
 
     async def test_wake_then_down_two_steps(self):
@@ -80,5 +83,22 @@ class SetpointTests(IsolatedAsyncioTestCase):
 
     async def test_stalled_middle_step_only_retried_once(self):
         with self.assertRaises(OSError):
-            await self.simulate([77] + [76]*30, 70)
+            await self.simulate([77] + [76]*15, 70)
         self.assertEqual(len(self.sent), 3)
+
+    async def test_resume_after_status_gap(self):
+        states = await self.simulate([77] + [76]*5 + [TimeoutError()] + [75]*5 + [74], 74)
+        self.assertEqual(self.connections, 2)
+        self.assertEqual(states[-1].target_raw, 74)
+        self.assertEqual(len(self.sent), 3)
+
+    async def test_reconnect_confirms_final_step_without_press(self):
+        await self.simulate([77] + [76]*5 + [TimeoutError(), 75], 75)
+        self.assertEqual(self.connections, 2)
+        self.assertEqual(len(self.sent), 2)
+
+    async def test_stuck_readback_stops_after_one_reconnect(self):
+        with self.assertRaisesRegex(TimeoutError, "stopped advancing"):
+            await self.simulate([77] + [76]*60, 70)
+        self.assertEqual(self.connections, 2)
+        self.assertEqual(len(self.sent), 4)
