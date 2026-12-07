@@ -16,6 +16,7 @@ from homeassistant.core import HomeAssistant
 from . import SpaConfigEntry
 from .const import CONF_DEVICE_PATH
 from .identity import device_key
+from .jacuzzi_coordinator import JacuzziCoordinator
 
 #: The address says where someone's spa lives and the MAC identifies the
 #: hardware; neither is needed to diagnose a protocol problem.
@@ -27,6 +28,12 @@ async def async_get_config_entry_diagnostics(
 ) -> dict[str, Any]:
     """Everything useful for a bug report, with the addresses removed."""
     client = entry.runtime_data
+    if isinstance(client, JacuzziCoordinator):
+        return {
+            "protocol": "encrypted_j235",
+            "available": client.last_update_success,
+            "temperatures": asdict(client.data) if client.data else None,
+        }
     state = client.state
 
     status = asdict(state.status) if state.status else None

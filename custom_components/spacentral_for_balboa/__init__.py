@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import CONF_HOST, CONF_MAC, CONF_PORT
+from homeassistant.const import CONF_HOST, CONF_MAC, CONF_PORT, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers.event import async_call_later, async_track_time_interval
@@ -45,6 +45,8 @@ from .const import (
     OPT_SYNC_TIME,
     PLATFORMS,
 )
+
+from .balboa.protocol import Protocol
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -82,6 +84,16 @@ def _manual_hardware_from_options(options: Mapping[str, Any]) -> ControlConfigur
 
 async def async_setup_entry(hass: HomeAssistant, entry: SpaConfigEntry) -> bool:
     """Set up one spa from a config entry."""
+    if entry.data.get("controller_protocol") == Protocol.JACUZZI:
+        from .jacuzzi_coordinator import JacuzziCoordinator
+
+        coordinator = JacuzziCoordinator(hass, entry)
+        await coordinator.async_config_entry_first_refresh()
+        entry.runtime_data = coordinator
+        await hass.config_entries.async_forward_entry_setups(entry, [Platform.SENSOR])
+        entry.async_on_unload(entry.add_update_listener(_options_updated))
+        return True
+
     client = SpaClient(build_transport(dict(entry.data)))
 
     if not await client.connect():
@@ -110,7 +122,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: SpaConfigEntry) -> bool:
 
 async def async_unload_entry(hass: HomeAssistant, entry: SpaConfigEntry) -> bool:
     """Tear one spa down."""
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    platforms = (
+        [Platform.SENSOR]
+        if entry.data.get("controller_protocol") == Protocol.JACUZZI else PLATFORMS
+    )
+    return await hass.config_entries.async_unload_platforms(entry, platforms)
 
 
 async def _options_updated(hass: HomeAssistant, entry: SpaConfigEntry) -> None:

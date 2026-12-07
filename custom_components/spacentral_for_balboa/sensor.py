@@ -14,11 +14,16 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.const import EntityCategory, UnitOfTemperature
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import SpaConfigEntry
 from .balboa import FAULT_CODES, SpaState, TemperatureUnit
 from .entity import BalboaEntity
+from .const import DOMAIN
+from .identity import device_key, entity_unique_id
+from .jacuzzi_coordinator import JacuzziCoordinator
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -91,6 +96,12 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Create only the sensors this particular spa can actually feed."""
+    if isinstance(entry.runtime_data, JacuzziCoordinator):
+        async_add_entities(
+            JacuzziTemperatureSensor(entry, entry.runtime_data, key)
+            for key in ("water_temperature", "target_temperature")
+        )
+        return
     state = entry.runtime_data.state
     entities: list[BalboaEntity] = [
         BalboaSensor(entry, description)
@@ -167,3 +178,32 @@ class BalboaLastFault(BalboaEntity, SensorEntity):
             "sensor_b_temperature": sensor_b,
             "fault_counter": fault.counter,
         }
+
+
+class JacuzziTemperatureSensor(CoordinatorEntity[JacuzziCoordinator], SensorEntity):
+    """A temperature reported by an encrypted Jacuzzi controller."""
+
+    _attr_has_entity_name = True
+    _attr_device_class = SensorDeviceClass.TEMPERATURE
+
+    def __init__(self, entry: SpaConfigEntry, coordinator: JacuzziCoordinator, key: str) -> None:
+        super().__init__(coordinator)
+        self._attr_translation_key = key
+        self._attr_unique_id = entity_unique_id(entry, key)
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, device_key(entry))}, name=entry.title,
+            manufacturer="Jacuzzi",
+        )
+        self._target = key == "target_temperature"
+        self._celsius = entry.options.get("wire_unit", "F") == "C"
+        self._attr_native_unit_of_measurement = (
+            UnitOfTemperature.CELSIUS if self._celsius else UnitOfTemperature.FAHRENHEIT
+        )
+
+    @property
+    def native_value(self) -> float | None:
+        reading = self.coordinator.data
+        raw = reading.target_raw if self._target else reading.current_raw
+        if raw is None:
+            return None
+        return raw / 2 if self._celsius else raw

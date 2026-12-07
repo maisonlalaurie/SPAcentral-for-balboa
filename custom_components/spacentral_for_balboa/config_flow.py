@@ -55,6 +55,7 @@ from .const import (
     OPT_SYNC_TIME,
 )
 from .identity import initial_identity_source
+from .balboa.protocol import Protocol, read_protocol
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -69,6 +70,17 @@ async def _probe(data: dict[str, Any]) -> dict[str, Any]:
     from . import build_transport
 
     transport = build_transport(data)
+    requested = Protocol(data.get("controller_protocol", Protocol.BALBOA))
+    if requested != Protocol.BALBOA:
+        try:
+            detected, _ = await read_protocol(transport, requested)
+        except TimeoutError as err:
+            raise NoDataError from err
+        except OSError as err:
+            raise CannotConnectError from err
+        if detected == Protocol.JACUZZI:
+            return {"model": "Encrypted Jacuzzi", "mac": None,
+                    "hardware_missing": False, "controller_protocol": detected.value}
     client = SpaClient(transport)
     try:
         if not await client.connect():
@@ -76,6 +88,7 @@ async def _probe(data: dict[str, Any]) -> dict[str, Any]:
                 raise NoDataError
             raise CannotConnectError
         return {
+            "controller_protocol": Protocol.BALBOA.value,
             "model": client.state.model,
             "mac": client.state.mac_address,
             "hardware_missing": client.state.hardware is None,
@@ -142,6 +155,9 @@ class BalboaSpacentralConfigFlow(ConfigFlow, domain=DOMAIN):  # type: ignore[cal
     ) -> ConfigFlowResult:
         """Let the user accept a discovered spa."""
         if user_input is not None:
+            errors = await self._try({**self._discovered, "controller_protocol": Protocol.AUTO})
+            if errors:
+                return self.async_abort(reason=errors["base"])
             return await self._create_or_ask_hardware()
 
         return self.async_show_form(
@@ -178,6 +194,7 @@ class BalboaSpacentralConfigFlow(ConfigFlow, domain=DOMAIN):  # type: ignore[cal
         if user_input is not None:
             data = {
                 CONF_CONNECTION: connection,
+                "controller_protocol": user_input.get("controller_protocol", Protocol.AUTO),
                 CONF_HOST: user_input[CONF_HOST],
                 CONF_PORT: user_input[CONF_PORT],
             }
@@ -192,6 +209,7 @@ class BalboaSpacentralConfigFlow(ConfigFlow, domain=DOMAIN):  # type: ignore[cal
             step_id=step_id,
             data_schema=vol.Schema(
                 {
+                    **_protocol_field(),
                     vol.Required(CONF_HOST): str,
                     vol.Required(CONF_PORT, default=default_port): int,
                 }
@@ -208,6 +226,7 @@ class BalboaSpacentralConfigFlow(ConfigFlow, domain=DOMAIN):  # type: ignore[cal
             data = {
                 CONF_CONNECTION: CONNECTION_SERIAL,
                 CONF_DEVICE_PATH: user_input[CONF_DEVICE_PATH],
+                "controller_protocol": user_input.get("controller_protocol", Protocol.AUTO),
             }
             self._async_abort_entries_match({CONF_DEVICE_PATH: data[CONF_DEVICE_PATH]})
             errors = await self._try(data)
@@ -216,7 +235,7 @@ class BalboaSpacentralConfigFlow(ConfigFlow, domain=DOMAIN):  # type: ignore[cal
 
         return self.async_show_form(
             step_id="serial",
-            data_schema=vol.Schema({vol.Required(CONF_DEVICE_PATH): str}),
+            data_schema=vol.Schema({vol.Required(CONF_DEVICE_PATH): str, **_protocol_field()}),
             errors=errors,
         )
 
@@ -329,6 +348,16 @@ class BalboaSpacentralConfigFlow(ConfigFlow, domain=DOMAIN):  # type: ignore[cal
         return BalboaSpacentralOptionsFlow()
 
 
+def _protocol_field() -> dict[Any, Any]:
+    return {
+        vol.Required("controller_protocol", default=Protocol.AUTO.value): vol.In({
+            Protocol.AUTO.value: "Automatic",
+            Protocol.BALBOA.value: "Standard Balboa",
+            Protocol.JACUZZI.value: "Encrypted Jacuzzi",
+        })
+    }
+
+
 def _hardware_detail_fields(defaults: dict[str, Any]) -> dict[Any, Any]:
     """The manual hardware fields, shared by the config and options flows."""
     return {
@@ -362,6 +391,14 @@ class BalboaSpacentralOptionsFlow(OptionsFlow):
     ) -> ConfigFlowResult:
         if user_input is not None:
             return self.async_create_entry(data=user_input)
+
+        if self.config_entry.data.get("controller_protocol") == Protocol.JACUZZI:
+            field = vol.Required(
+                "wire_unit", default=self.config_entry.options.get("wire_unit", "F")
+            )
+            return self.async_show_form(
+                step_id="init", data_schema=vol.Schema({field: vol.In(["F", "C"])})
+            )
 
         schema: dict[Any, Any] = {
             vol.Required(

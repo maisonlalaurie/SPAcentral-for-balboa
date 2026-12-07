@@ -15,7 +15,8 @@
         "description": "An adapter such as an Elfin EW11, ser2net or an ESPHome serial server that brings the spa's RS-485 connection onto the network. It has to run in TCP server mode at 115200 baud, 8 data bits, no parity, 1 stop bit.",
         "data": {
           "host": "IP address",
-          "port": "Port"
+          "port": "Port",
+          "controller_protocol": "Controller protocol"
         }
       },
       "wifi_module": {
@@ -23,14 +24,16 @@
         "description": "The original Wi-Fi module made by Balboa (bwa, model 50350).",
         "data": {
           "host": "IP address",
-          "port": "Port"
+          "port": "Port",
+          "controller_protocol": "Controller protocol"
         }
       },
       "serial": {
         "title": "Serial adapter on this machine",
         "description": "A USB or GPIO RS-485 adapter wired directly to the spa. Prefer a path under /dev/serial/by-id, which survives a reboot.",
         "data": {
-          "device_path": "Device"
+          "device_path": "Device",
+          "controller_protocol": "Controller protocol"
         }
       },
       "discovery_confirm": {
@@ -69,7 +72,9 @@
     },
     "abort": {
       "already_configured": "This spa is already set up.",
-      "reconfigure_successful": "Connection updated."
+      "reconfigure_successful": "Connection updated.",
+      "cannot_connect": "No connection to that address. Check the IP and port; on an EW11 make sure TCP server mode is switched on.",
+      "no_data": "No supported status broadcasts received."
     }
   },
   "options": {
@@ -84,7 +89,8 @@
           "aux_count": "Number of auxiliary outputs",
           "has_blower": "Blower",
           "has_circulation_pump": "Circulation pump",
-          "has_mister": "Mister"
+          "has_mister": "Mister",
+          "wire_unit": "Temperature units sent by the controller"
         },
         "data_description": {
           "sync_time": "Sets the spa's clock from Home Assistant once an hour.",
