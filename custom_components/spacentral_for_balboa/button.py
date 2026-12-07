@@ -21,7 +21,7 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     if isinstance(entry.runtime_data, JacuzziCoordinator):
-        async_add_entities([JacuzziDirectTestButton(entry, entry.runtime_data)])
+        async_add_entities([JacuzziPacedTestButton(entry, entry.runtime_data)])
         return
     async_add_entities([BalboaSyncClockButton(entry)])
 
@@ -42,8 +42,8 @@ class BalboaSyncClockButton(BalboaEntity, ButtonEntity):
         await sync_clock(self._client)
 
 
-class JacuzziDirectTestButton(ButtonEntity):
-    """Test whether this controller accepts a standard Balboa setpoint write."""
+class JacuzziPacedTestButton(ButtonEntity):
+    """Lower the target by one step using encrypted cooler button presses."""
 
     _attr_has_entity_name = True
     _attr_translation_key = "direct_setpoint_test"
@@ -55,4 +55,4 @@ class JacuzziDirectTestButton(ButtonEntity):
         self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, device_key(entry))})
 
     async def async_press(self) -> None:
-        await self._coordinator.async_test_direct_setpoint()
+        await self._coordinator.async_test_paced_setpoint()

@@ -13,7 +13,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from . import build_transport
 from .balboa.jacuzzi import JacuzziTemperatures
-from .balboa.jacuzzi_test_write import test_direct_setpoint
+from .balboa.jacuzzi_test_write import test_paced_setpoint
 from .balboa.protocol import Protocol, read_protocol
 
 
@@ -38,12 +38,12 @@ class JacuzziCoordinator(DataUpdateCoordinator[JacuzziTemperatures]):
             raise UpdateFailed("Missing encrypted Jacuzzi temperature fields")
         return reading
 
-    async def async_test_direct_setpoint(self) -> None:
+    async def async_test_paced_setpoint(self) -> None:
         if self._wire_unit != "C":
             raise HomeAssistantError("Select Celsius wire units before running this test.")
         async with self._io_lock:
             try:
-                reading = await test_direct_setpoint(self.transport)
+                reading = await test_paced_setpoint(self.transport)
             except ValueError as err:
                 raise HomeAssistantError(str(err)) from err
             except OSError as err:
