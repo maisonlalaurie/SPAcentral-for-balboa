@@ -112,6 +112,9 @@
     "button": {
       "sync_clock": {
         "name": "Sync time now"
+      },
+      "direct_setpoint_test": {
+        "name": "Test direct setpoint (39 → 38.5 °C)"
       }
     },
     "sensor": {
