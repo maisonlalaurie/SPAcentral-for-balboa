@@ -16,6 +16,7 @@ class JacuzziTemperatures:
     jets_2: str | None = None
     heat_programme: str | None = None
     lights: str | None = None
+    heat_programme_raw: int | None = None
 
 
 def decode_j235_status(frame: bytes) -> JacuzziTemperatures | None:
@@ -43,6 +44,7 @@ def decode_j235_status(frame: bytes) -> JacuzziTemperatures | None:
         tub_time=f"{hour:02d}:{minute:02d}",
         jets_1={0: "off", 8: "low", 16: "high"}.get(pump_speed),
         jets_2="on" if pump_two else "off",
+        heat_programme_raw=programme,
         heat_programme={32: "auto", 34: "eco", 36: "day"}.get(programme),
     )
 
@@ -52,3 +54,18 @@ def decode_j235_lights(frame: bytes) -> str | None:
         return None
     brightness = frame[6] ^ frame[5] ^ 0x59 ^ ((frame[1] - 8) % 64)
     return "on" if brightness else "off"
+
+
+# J-200 heating windows are evaluated against the controller's local clock.
+def minutes_until_heat_window(programme: str | None, tub_time: str | None) -> int | None:
+    """Minutes until scheduled heating is permitted, zero inside the window."""
+    if programme == "auto":
+        return 0
+    if programme not in ("day", "eco") or tub_time is None:
+        return None
+    hour, minute = map(int, tub_time.split(":"))
+    now = hour * 60 + minute
+    day_start, eco_start = 7 * 60, 17 * 60
+    if programme == "day":
+        return 0 if day_start <= now < eco_start else (day_start - now) % 1440
+    return eco_start - now if day_start <= now < eco_start else 0

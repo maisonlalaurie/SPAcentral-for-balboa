@@ -12,7 +12,7 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.const import EntityCategory, UnitOfTemperature
+from homeassistant.const import EntityCategory, UnitOfTemperature, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -20,6 +20,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import SpaConfigEntry
 from .balboa import FAULT_CODES, SpaState, TemperatureUnit
+from .balboa.jacuzzi import minutes_until_heat_window
 from .entity import BalboaEntity
 from .const import DOMAIN
 from .identity import device_key, entity_unique_id
@@ -111,6 +112,7 @@ async def async_setup_entry(
                 ("heat_programme", "Heating programme"),
             )
         )
+        async_add_entities([JacuzziHeatWindowSensor(entry, entry.runtime_data)])
         return
     state = entry.runtime_data.state
     entities: list[BalboaEntity] = [
@@ -235,3 +237,36 @@ class JacuzziStatusSensor(CoordinatorEntity[JacuzziCoordinator], SensorEntity):
     @property
     def native_value(self) -> str | None:
         return getattr(self.coordinator.data, self._key)
+
+
+class JacuzziHeatWindowSensor(CoordinatorEntity[JacuzziCoordinator], SensorEntity):
+    """Scheduled heating eligibility according to the displayed tub time."""
+
+    _attr_has_entity_name = True
+    _attr_name = "Time until heating window"
+    _attr_device_class = SensorDeviceClass.DURATION
+    _attr_native_unit_of_measurement = UnitOfTime.MINUTES
+    _attr_icon = "mdi:timer-outline"
+
+    def __init__(self, entry: SpaConfigEntry, coordinator: JacuzziCoordinator) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = entity_unique_id(entry, "time_until_heating_window")
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, device_key(entry))})
+
+    @property
+    def native_value(self) -> int | None:
+        panel = self.coordinator.data
+        return minutes_until_heat_window(panel.heat_programme, panel.tub_time)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, str | int | None]:
+        panel = self.coordinator.data
+        raw = panel.heat_programme_raw
+        return {
+            "tub_time": panel.tub_time,
+            "heating_programme": panel.heat_programme,
+            "reported_programme_byte": None if raw is None else f"0x{raw:02X}",
+            "auto_wait_minutes": minutes_until_heat_window("auto", panel.tub_time),
+            "day_wait_minutes": minutes_until_heat_window("day", panel.tub_time),
+            "eco_wait_minutes": minutes_until_heat_window("eco", panel.tub_time),
+        }
