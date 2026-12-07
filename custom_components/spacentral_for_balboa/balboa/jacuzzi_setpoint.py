@@ -3,10 +3,11 @@
 import asyncio
 from collections import deque
 from collections.abc import Callable
+from dataclasses import replace
 from time import monotonic
 
 from .framing import FrameReader, build_frame
-from .jacuzzi import JacuzziTemperatures, decode_j235_status
+from .jacuzzi import JacuzziTemperatures, decode_j235_lights, decode_j235_status
 from .transport.base import Transport
 
 PRESS_INTERVAL = 3.2
@@ -36,6 +37,7 @@ class JacuzziSetpoint:
 
         record("requested", target)
         reader = FrameReader()
+        lights = None
         observed = None
         presses_at_previous = 0
         previous: int | None = None
@@ -82,13 +84,16 @@ class JacuzziSetpoint:
                         raise ConnectionError("Spa disconnected during adjustment.")
                     latest = None
                     for frame in reader.feed(chunk):
+                        light_report = decode_j235_lights(frame)
+                        if light_report is not None:
+                            lights = light_report
                         reading = decode_j235_status(frame)
                         if reading is not None:
                             latest = reading
                     if latest is None or not active():
                         continue
                     last_report_at = monotonic()
-                    update(latest)
+                    update(replace(latest, lights=lights))
                     current = latest.target_raw
                     if current != observed:
                         record("reported", current)

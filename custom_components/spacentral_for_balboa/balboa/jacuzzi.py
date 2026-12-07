@@ -11,6 +11,11 @@ class JacuzziTemperatures:
 
     current_raw: int | None
     target_raw: int | None
+    tub_time: str | None = None
+    jets_1: str | None = None
+    jets_2: str | None = None
+    heat_programme: str | None = None
+    lights: str | None = None
 
 
 def decode_j235_status(frame: bytes) -> JacuzziTemperatures | None:
@@ -28,7 +33,22 @@ def decode_j235_status(frame: bytes) -> JacuzziTemperatures | None:
         return None
     current = field(15)
     target = field(21)
+    # Each folded field uses a pair of adjacent encrypted payload bytes.
+    pump_speed = (frame[9] ^ frame[10] ^ 1) & 0x18
+    pump_two = (frame[7] ^ frame[8] ^ 1) & 0x04
+    programme = frame[17] ^ frame[18] ^ 1
     return JacuzziTemperatures(
         None if current == 255 else current,
         None if target == 255 else target,
+        tub_time=f"{hour:02d}:{minute:02d}",
+        jets_1={0: "off", 8: "low", 16: "high"}.get(pump_speed),
+        jets_2="on" if pump_two else "off",
+        heat_programme={32: "auto", 34: "eco", 36: "day"}.get(programme),
     )
+
+def decode_j235_lights(frame: bytes) -> str | None:
+    """Return on/off from the brightness in a validated CA light report."""
+    if len(frame) < 9 or frame[3:5] != b"\xaf\xca":
+        return None
+    brightness = frame[6] ^ frame[5] ^ 0x59 ^ ((frame[1] - 8) % 64)
+    return "on" if brightness else "off"

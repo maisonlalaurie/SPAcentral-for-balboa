@@ -101,6 +101,16 @@ async def async_setup_entry(
             JacuzziTemperatureSensor(entry, entry.runtime_data, key)
             for key in ("water_temperature", "target_temperature")
         )
+        async_add_entities(
+            JacuzziStatusSensor(entry, entry.runtime_data, key, name)
+            for key, name in (
+                ("tub_time", "Tub time"),
+                ("jets_1", "Jets 1"),
+                ("jets_2", "Jets 2"),
+                ("lights", "Lights"),
+                ("heat_programme", "Heating programme"),
+            )
+        )
         return
     state = entry.runtime_data.state
     entities: list[BalboaEntity] = [
@@ -207,3 +217,21 @@ class JacuzziTemperatureSensor(CoordinatorEntity[JacuzziCoordinator], SensorEnti
         if raw is None:
             return None
         return raw / 2 if self._celsius else raw
+
+
+class JacuzziStatusSensor(CoordinatorEntity[JacuzziCoordinator], SensorEntity):
+    """One observed panel value on the encrypted controller."""
+
+    _attr_has_entity_name = True
+
+    def __init__(self, entry: SpaConfigEntry, coordinator: JacuzziCoordinator,
+                 key: str, name: str) -> None:
+        super().__init__(coordinator)
+        self._key = key
+        self._attr_name = name
+        self._attr_unique_id = entity_unique_id(entry, key)
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, device_key(entry))})
+
+    @property
+    def native_value(self) -> str | None:
+        return getattr(self.coordinator.data, self._key)
