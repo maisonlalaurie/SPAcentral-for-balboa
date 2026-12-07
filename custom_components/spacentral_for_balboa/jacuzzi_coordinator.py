@@ -12,6 +12,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from . import build_transport
+from .balboa import jacuzzi_controls
 from .balboa.jacuzzi import JacuzziTemperatures
 from .balboa.jacuzzi_setpoint import JacuzziSetpoint
 from .balboa.protocol import Protocol, read_protocol
@@ -53,6 +54,22 @@ class JacuzziCoordinator(DataUpdateCoordinator[JacuzziTemperatures]):
     @property
     def celsius(self) -> bool:
         return self._wire_unit == "C"
+
+    async def press_pump(self, pump: int) -> None:
+        try:
+            async with self._io_lock:
+                await jacuzzi_controls.press_pump(self.transport, pump)
+        except OSError as err:
+            raise HomeAssistantError(f"Pump {pump} press failed: {err}") from err
+        await self.async_request_refresh()
+
+    async def set_light(self, on: bool) -> None:
+        try:
+            async with self._io_lock:
+                await jacuzzi_controls.set_light(self.transport, on)
+        except OSError as err:
+            raise HomeAssistantError(f"Light control failed: {err}") from err
+        await self.async_request_refresh()
 
     async def set_target(self, temperature: float) -> None:
         low, high = (18, 40) if self.celsius else (65, 104)
