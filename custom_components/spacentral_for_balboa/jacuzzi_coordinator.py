@@ -42,6 +42,10 @@ class JacuzziCoordinator(DataUpdateCoordinator[JacuzziTemperatures]):
             raise UpdateFailed("Missing encrypted Jacuzzi temperature fields")
         return reading
 
+    @property
+    def adjustment_history(self) -> list[dict[str, object]]:
+        return list(self._adjuster.history)
+
     def cancel_adjustment(self) -> None:
         self._generation += 1
         self.pending_target = None

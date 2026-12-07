@@ -32,6 +32,8 @@ async def async_get_config_entry_diagnostics(
         return {
             "protocol": "encrypted_j235",
             "available": client.last_update_success,
+            "wire_unit": "C" if client.celsius else "F",
+            "last_adjustment": client.adjustment_history,
             "temperatures": asdict(client.data) if client.data else None,
         }
     state = client.state

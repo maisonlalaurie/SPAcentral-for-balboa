@@ -1,6 +1,7 @@
 """Adjust the encrypted controller's setpoint in confirmed panel steps."""
 
 import asyncio
+from collections import deque
 from collections.abc import Callable
 from time import monotonic
 
@@ -17,6 +18,7 @@ COOLER = build_frame(0x0A, b"\xbf\xcc", b"\x00\xe2")
 class JacuzziSetpoint:
     def __init__(self) -> None:
         self._next_press = 0.0
+        self.history: deque[dict[str, object]] = deque(maxlen=128)
 
     async def adjust(
         self,
@@ -25,9 +27,18 @@ class JacuzziSetpoint:
         active: Callable[[], bool],
         update: Callable[[JacuzziTemperatures], None],
     ) -> None:
+        self.history.clear()
+        started = monotonic()
+
+        def record(event: str, value: int | None = None) -> None:
+            self.history.append({"seconds": round(monotonic() - started, 1),
+                                 "event": event, "raw_setpoint": value})
+
+        record("requested", target)
         reader = FrameReader()
+        observed = None
+        presses_at_previous = 0
         previous: int | None = None
-        expected: int | None = None
         first_step = True
         repeated = False
         resumed = False
@@ -51,6 +62,7 @@ class JacuzziSetpoint:
                             # from a fresh connection before deciding to press again.
                             await transport.close()
                             reader.reset()
+                            record("reconnect", previous)
                             resumed = True
                             await transport.connect()
                             progress_deadline = monotonic() + 20
@@ -78,14 +90,24 @@ class JacuzziSetpoint:
                     last_report_at = monotonic()
                     update(latest)
                     current = latest.target_raw
+                    if current != observed:
+                        record("reported", current)
+                        observed = current
                     if current == target:
+                        record("confirmed", current)
                         return
                     if current is None:
                         raise ValueError("Spa reported an unknown setpoint.")
                     if previous is not None and current != previous:
-                        if current != expected:
+                        # Two delayed presses can be acknowledged in one report.
+                        # Accept only movement accounted for by our actual writes.
+                        direction = 1 if target > previous else -1
+                        moved = (current - previous) * direction
+                        if not 1 <= moved <= min(presses_at_previous, abs(target - previous)):
                             raise ValueError("Setpoint changed unexpectedly. Check the panel.")
                         previous = None
+                        presses_at_previous = 0
+                        resumed = False
                         made_progress = True
                         first_step = False
                         repeated = False
@@ -103,7 +125,11 @@ class JacuzziSetpoint:
                     await transport.write(WARMER if warmer else COOLER)
                     self._next_press = monotonic() + PRESS_INTERVAL
                     previous = current
-                    expected = current + (1 if warmer else -1)
+                    presses_at_previous += 1
+                    record("warmer" if warmer else "cooler", current)
                     reader.reset()
+        except (OSError, ValueError) as err:
+            record(str(err) or type(err).__name__, observed)
+            raise
         finally:
             await transport.close()

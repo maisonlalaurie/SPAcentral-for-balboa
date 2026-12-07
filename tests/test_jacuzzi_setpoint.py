@@ -102,3 +102,20 @@ class SetpointTests(IsolatedAsyncioTestCase):
             await self.simulate([77] + [76]*60, 70)
         self.assertEqual(self.connections, 2)
         self.assertEqual(len(self.sent), 4)
+
+    async def test_delayed_pair_acknowledged_in_one_report(self):
+        states = await self.simulate([78]*5 + [76]*4 + [75], 75)
+        self.assertEqual(states[-1].target_raw, 75)
+        self.assertEqual(len(self.sent), 3)
+
+    async def test_unaccounted_jump_is_rejected(self):
+        with self.assertRaises(ValueError):
+            await self.simulate([78, 76], 74)
+        self.assertEqual(len(self.sent), 1)
+
+    async def test_two_separate_status_gaps_with_progress(self):
+        states = await self.simulate([78] + [77]*5 + [TimeoutError()] +
+                                     [76]*5 + [TimeoutError(), 75], 75)
+        self.assertEqual(states[-1].target_raw, 75)
+        self.assertEqual(self.connections, 3)
+        self.assertEqual(len(self.sent), 3)
