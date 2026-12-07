@@ -5,14 +5,10 @@ from __future__ import annotations
 from homeassistant.components.button import ButtonEntity
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import SpaConfigEntry, sync_clock
-from .const import DOMAIN
 from .entity import BalboaEntity
-from .identity import device_key, entity_unique_id
-from .jacuzzi_coordinator import JacuzziCoordinator
 
 
 async def async_setup_entry(
@@ -20,9 +16,6 @@ async def async_setup_entry(
     entry: SpaConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    if isinstance(entry.runtime_data, JacuzziCoordinator):
-        async_add_entities([JacuzziPacedTestButton(entry, entry.runtime_data)])
-        return
     async_add_entities([BalboaSyncClockButton(entry)])
 
 
@@ -40,19 +33,3 @@ class BalboaSyncClockButton(BalboaEntity, ButtonEntity):
 
     async def async_press(self) -> None:
         await sync_clock(self._client)
-
-
-class JacuzziPacedTestButton(ButtonEntity):
-    """Lower the target by one step using encrypted cooler button presses."""
-
-    _attr_has_entity_name = True
-    _attr_translation_key = "direct_setpoint_test"
-    _attr_entity_category = EntityCategory.CONFIG
-
-    def __init__(self, entry: SpaConfigEntry, coordinator: JacuzziCoordinator) -> None:
-        self._coordinator = coordinator
-        self._attr_unique_id = entity_unique_id(entry, "direct_setpoint_test")
-        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, device_key(entry))})
-
-    async def async_press(self) -> None:
-        await self._coordinator.async_test_paced_setpoint()

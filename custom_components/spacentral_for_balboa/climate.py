@@ -12,11 +12,16 @@ from homeassistant.components.climate import (
 )
 from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import SpaConfigEntry
 from .balboa import HeatMode, TemperatureRange, TemperatureUnit
 from .entity import BalboaEntity
+from .const import DOMAIN
+from .identity import device_key, entity_unique_id
+from .jacuzzi_coordinator import JacuzziCoordinator
 
 #: The controller accepts these ranges; taken from the long-standing Ruby
 #: implementation rather than guessed, and independent of the selected range.
@@ -40,6 +45,9 @@ async def async_setup_entry(
     entry: SpaConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
+    if isinstance(entry.runtime_data, JacuzziCoordinator):
+        async_add_entities([JacuzziClimate(entry, entry.runtime_data)])
+        return
     async_add_entities([BalboaClimate(entry)])
 
 
@@ -138,3 +146,46 @@ class BalboaClimate(BalboaEntity, ClimateEntity):
 
     async def async_set_preset_mode(self, preset_mode: str) -> None:
         await self._client.set_temperature_range(TemperatureRange[preset_mode.upper()])
+
+
+class JacuzziClimate(CoordinatorEntity[JacuzziCoordinator], ClimateEntity):
+    """Setpoint control for a panel-operated Jacuzzi."""
+
+    _attr_has_entity_name = True
+    _attr_name = None
+    _attr_hvac_mode = HVACMode.HEAT
+    _attr_hvac_modes: ClassVar[list[HVACMode]] = [HVACMode.HEAT]
+    _attr_supported_features = ClimateEntityFeature.TARGET_TEMPERATURE
+    _enable_turn_on_off_backwards_compatibility = False
+
+    def __init__(self, entry: SpaConfigEntry, coordinator: JacuzziCoordinator) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = entity_unique_id(entry, "spa")
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, device_key(entry))})
+        if coordinator.celsius:
+            self._attr_temperature_unit = UnitOfTemperature.CELSIUS
+            self._attr_min_temp, self._attr_max_temp = 18.0, 40.0
+            self._attr_target_temperature_step = 0.5
+        else:
+            self._attr_temperature_unit = UnitOfTemperature.FAHRENHEIT
+            self._attr_min_temp, self._attr_max_temp = 65.0, 104.0
+            self._attr_target_temperature_step = 1.0
+
+    def _degrees(self, raw: int | None) -> float | None:
+        if raw is None:
+            return None
+        return raw / 2 if self.coordinator.celsius else float(raw)
+
+    @property
+    def current_temperature(self) -> float | None:
+        return self._degrees(self.coordinator.data.current_raw)
+
+    @property
+    def target_temperature(self) -> float | None:
+        pending = self.coordinator.pending_target
+        if pending is not None:
+            return pending
+        return self._degrees(self.coordinator.data.target_raw)
+
+    async def async_set_temperature(self, **kwargs: Any) -> None:
+        await self.coordinator.set_target(kwargs[ATTR_TEMPERATURE])

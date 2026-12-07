@@ -13,7 +13,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from . import build_transport
 from .balboa.jacuzzi import JacuzziTemperatures
-from .balboa.jacuzzi_test_write import test_paced_setpoint
+from .balboa.jacuzzi_setpoint import JacuzziSetpoint
 from .balboa.protocol import Protocol, read_protocol
 
 
@@ -26,6 +26,10 @@ class JacuzziCoordinator(DataUpdateCoordinator[JacuzziTemperatures]):
         )
         self._io_lock = asyncio.Lock()
         self._wire_unit = entry.options.get("wire_unit", "F")
+        self._adjuster = JacuzziSetpoint()
+        self._generation = 0
+        self.pending_target: float | None = None
+        entry.async_on_unload(self.cancel_adjustment)
         self.transport = build_transport(entry.data)
 
     async def _async_update_data(self) -> JacuzziTemperatures:
@@ -38,16 +42,39 @@ class JacuzziCoordinator(DataUpdateCoordinator[JacuzziTemperatures]):
             raise UpdateFailed("Missing encrypted Jacuzzi temperature fields")
         return reading
 
-    async def async_test_paced_setpoint(self) -> None:
-        if self._wire_unit != "C":
-            raise HomeAssistantError("Select Celsius wire units before running this test.")
-        async with self._io_lock:
-            try:
-                reading = await test_paced_setpoint(self.transport)
-            except ValueError as err:
-                raise HomeAssistantError(str(err)) from err
-            except OSError as err:
+    def cancel_adjustment(self) -> None:
+        self._generation += 1
+        self.pending_target = None
+
+    @property
+    def celsius(self) -> bool:
+        return self._wire_unit == "C"
+
+    async def set_target(self, temperature: float) -> None:
+        low, high = (18, 40) if self.celsius else (65, 104)
+        raw = temperature * (2 if self.celsius else 1)
+        if not low <= temperature <= high or not float(raw).is_integer():
+            raise HomeAssistantError("Choose a temperature in the controller's range and step.")
+        self._generation += 1
+        generation = self._generation
+        self.pending_target = temperature
+        self.async_update_listeners()
+
+        def active() -> bool:
+            return self._generation == generation
+
+        try:
+            async with self._io_lock:
+                if active():
+                    await self._adjuster.adjust(
+                        self.transport, int(raw), active, self.async_set_updated_data
+                    )
+        except (OSError, ValueError) as err:
+            if active():
                 raise HomeAssistantError(
-                    "No confirmed 38.5 °C response. Check the topside setpoint."
+                    f"Jacuzzi did not confirm {temperature:g} degrees. Check the topside."
                 ) from err
-            self.async_set_updated_data(reading)
+        finally:
+            if active():
+                self.pending_target = None
+                self.async_update_listeners()
