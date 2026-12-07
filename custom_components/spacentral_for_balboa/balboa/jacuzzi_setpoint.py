@@ -9,6 +9,7 @@ from .jacuzzi import JacuzziTemperatures, decode_j235_status
 from .transport.base import Transport
 
 PRESS_INTERVAL = 3.2
+STEP_RETRY_INTERVAL = 8.0
 WARMER = build_frame(0x0A, b"\xbf\xcc", b"\x00\xe1")
 COOLER = build_frame(0x0A, b"\xbf\xcc", b"\x00\xe2")
 
@@ -27,7 +28,8 @@ class JacuzziSetpoint:
         reader = FrameReader()
         previous: int | None = None
         expected: int | None = None
-        wake_available = True
+        first_step = True
+        repeated = False
         progress_deadline = monotonic() + 20
         try:
             async with asyncio.timeout(300):
@@ -54,14 +56,18 @@ class JacuzziSetpoint:
                         if current != expected:
                             raise ValueError("Setpoint changed unexpectedly. Check the panel.")
                         previous = None
-                        wake_available = False
+                        first_step = False
+                        repeated = False
                         progress_deadline = monotonic() + 20
                     if monotonic() < self._next_press:
                         continue
                     if previous is not None:
-                        if not wake_available:
+                        if repeated:
                             continue
-                        wake_available = False
+                        retry_at = self._next_press - PRESS_INTERVAL + STEP_RETRY_INTERVAL
+                        if not first_step and monotonic() < retry_at:
+                            continue
+                        repeated = True
                     warmer = target > current
                     await transport.write(WARMER if warmer else COOLER)
                     self._next_press = monotonic() + PRESS_INTERVAL

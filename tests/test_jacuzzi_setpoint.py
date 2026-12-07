@@ -68,3 +68,17 @@ class SetpointTests(IsolatedAsyncioTestCase):
         decisions = iter([True, False, False])
         await self.simulate([78], 76, lambda: next(decisions))
         self.assertEqual(self.sent, [])
+
+    async def test_seven_steps_with_a_missed_middle_press(self):
+        states = await self.simulate(
+            [77] + [76]*4 + [75]*12 + [74]*4 + [73]*4 + [72]*4 + [71]*4 + [70],
+            70,
+        )
+        self.assertEqual(states[-1].target_raw, 70)
+        self.assertEqual(len(self.sent), 8)
+        self.assertGreaterEqual(self.sent[3][0] - self.sent[2][0], 8)
+
+    async def test_stalled_middle_step_only_retried_once(self):
+        with self.assertRaises(OSError):
+            await self.simulate([77] + [76]*30, 70)
+        self.assertEqual(len(self.sent), 3)

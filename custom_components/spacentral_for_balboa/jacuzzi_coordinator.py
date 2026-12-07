@@ -63,17 +63,30 @@ class JacuzziCoordinator(DataUpdateCoordinator[JacuzziTemperatures]):
         def active() -> bool:
             return self._generation == generation
 
+        last_raw: int | None = None
+
+        def record(reading: JacuzziTemperatures) -> None:
+            nonlocal last_raw
+            last_raw = reading.target_raw
+            self.async_set_updated_data(reading)
+
         try:
             async with self._io_lock:
                 if active():
                     await self._adjuster.adjust(
-                        self.transport, int(raw), active, self.async_set_updated_data
+                        self.transport, int(raw), active, record
                     )
         except (OSError, ValueError) as err:
             if active():
-                raise HomeAssistantError(
-                    f"Jacuzzi did not confirm {temperature:g} degrees. Check the topside."
-                ) from err
+                unit = self._wire_unit
+                reported = "no setpoint received"
+                if last_raw is not None:
+                    value = last_raw / 2 if self.celsius else last_raw
+                    reported = f"last reported setpoint {value:g} °{unit}"
+                reason = str(err) or type(err).__name__
+                message = f"Requested {temperature:g} °{unit}; {reported}. {reason}"
+                logging.getLogger(__name__).warning("%s", message)
+                raise HomeAssistantError(message) from err
         finally:
             if active():
                 self.pending_target = None
