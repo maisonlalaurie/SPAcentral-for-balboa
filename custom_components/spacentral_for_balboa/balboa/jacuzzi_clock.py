@@ -11,6 +11,8 @@ from .framing import FrameReader, build_frame
 from .jacuzzi import decode_j235_status
 from .transport.base import Transport
 
+MENU_SETTLE_SECONDS = 8
+MENU_SCREENS = (7, 11, 14, 17, 20, 23, 26)
 MENU, UP, DOWN, SELECT = 0xFE, 0xE1, 0xE2, 0xE4
 
 
@@ -43,7 +45,7 @@ class ClockSession:
                 return latest
         raise ConnectionError("Spa disconnected during clock setting.")
 
-    async def press(self, key: int, before: Panel, screen: int) -> Panel:
+    async def press(self, key: int, before: Panel, screen: int, *alternatives: int) -> Panel:
         await self.transport.write(build_frame(10, b"\xbf\xcc", bytes((0, key))))
         async with asyncio.timeout(4):
             while True:
@@ -55,10 +57,11 @@ class ClockSession:
                     # For navigation, only the new screen acknowledges the key.
                     if screen != previous or after.edit == before.edit:
                         continue
-                if observed != screen:
+                if observed != screen and observed not in alternatives:
+                    expected = "/".join(str(value) for value in (screen, *alternatives))
                     raise ValueError(
                         f"Unexpected panel screen after key 0x{key:02X}: "
-                        f"from {previous}, expected {screen}, got {observed} "
+                        f"from {previous}, expected {expected}, got {observed} "
                         f"(home 0x{self.home:02X}, display 0x{after.display:02X}, "
                         f"edit 0x{after.edit:02X})."
                     )
@@ -70,8 +73,11 @@ class ClockSession:
         if panel.clock == target:
             return
         self.home = panel.display
-        for screen in (7, 11, 14, 17, 20, 23, 26):
-            panel = await self.press(MENU, panel, screen)
+        panel = await self.press(MENU, panel, MENU_SCREENS[0])
+        # Some panels omit optional menus. Only edit on the TIME screen.
+        while (current_screen := panel.display ^ self.home) != 26:
+            remaining = MENU_SCREENS[MENU_SCREENS.index(current_screen) + 1:]
+            panel = await self.press(MENU, panel, *remaining)
         panel = await self.press(UP, panel, 27)
         opening_clock = panel.clock
         panel = await self.press(UP, panel, 28)
@@ -113,6 +119,8 @@ async def set_clock(transport: Transport, hour: int, minute: int) -> None:
         raise ValueError("Choose a valid 24-hour time.")
     try:
         async with asyncio.timeout(180):
+            # Allow a previous menu to time out before sampling a fresh baseline.
+            await asyncio.sleep(MENU_SETTLE_SECONDS)
             await transport.connect()
             await ClockSession(transport).set(hour, minute)
     except TimeoutError as err:

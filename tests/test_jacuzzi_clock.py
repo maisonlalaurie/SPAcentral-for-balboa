@@ -8,6 +8,7 @@ from balboa.jacuzzi_clock import ClockSession, Panel, MENU, UP, DOWN, SELECT
 
 class SimulatedClock(ClockSession):
     def __init__(self, start, wrong_menu=False):
+        self.menu_screens = [0, 7, 11, 14, 17, 20, 23, 26]
         self.clock = start
         self.screen = 0
         self.edit = 0
@@ -25,7 +26,7 @@ class SimulatedClock(ClockSession):
         key = frame[6]
         self.buttons.append(key)
         if key == MENU:
-            screens = [0, 7, 11, 14, 17, 20, 23, 26]
+            screens = self.menu_screens
             self.screen = 42 if self.wrong_menu else screens[screens.index(self.screen) + 1]
         elif self.screen == 26 and key == UP:
             self.screen = 27
@@ -79,3 +80,20 @@ def test_edit_changes_before_menu_screen():
     result = asyncio.run(panel.press(MENU, Panel(630, 55, 0), 7))
     assert result.display ^ panel.home == 7
     assert panel.buttons == [MENU]
+
+
+def test_j245_skips_secondary_filter_menu():
+    panel = SimulatedClock(21 * 60 + 57)
+    panel.menu_screens.remove(11)
+    asyncio.run(panel.set(8, 6))
+    assert panel.clock == 8 * 60 + 6
+    assert panel.buttons[:6] == [MENU] * 6
+
+
+@pytest.mark.parametrize("unexpected", [0, 8, 31])
+def test_no_edit_after_unexpected_navigation(unexpected):
+    panel = SimulatedClock(630)
+    panel.menu_screens = [0, 7, unexpected]
+    with pytest.raises(ValueError, match="Unexpected panel screen"):
+        asyncio.run(panel.set(8, 6))
+    assert panel.buttons == [MENU, MENU]
