@@ -13,6 +13,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from . import build_transport
 from .balboa import jacuzzi_controls
+from .balboa.jacuzzi_clock import set_clock
 from .balboa.jacuzzi import JacuzziTemperatures
 from .balboa.jacuzzi_setpoint import JacuzziSetpoint
 from .balboa.protocol import Protocol, read_protocol
@@ -54,6 +55,15 @@ class JacuzziCoordinator(DataUpdateCoordinator[JacuzziTemperatures]):
     @property
     def celsius(self) -> bool:
         return self._wire_unit == "C"
+
+    async def set_clock(self, hour: int, minute: int) -> None:
+        try:
+            async with self._io_lock:
+                await set_clock(self.transport, hour, minute)
+        except (OSError, ValueError) as err:
+            raise HomeAssistantError(f"Could not set tub time: {err}") from err
+        finally:
+            await self.async_request_refresh()
 
     async def press_pump(self, pump: int) -> None:
         try:
