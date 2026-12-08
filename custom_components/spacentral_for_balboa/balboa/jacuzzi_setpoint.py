@@ -38,6 +38,7 @@ class JacuzziSetpoint:
         record("requested", target)
         reader = FrameReader()
         lights = None
+        light_report_hex = None
         observed = None
         presses_at_previous = 0
         previous: int | None = None
@@ -87,13 +88,14 @@ class JacuzziSetpoint:
                         light_report = decode_j235_lights(frame)
                         if light_report is not None:
                             lights = light_report
+                            light_report_hex = frame.hex()
                         reading = decode_j235_status(frame)
                         if reading is not None:
                             latest = reading
                     if latest is None or not active():
                         continue
                     last_report_at = monotonic()
-                    update(replace(latest, lights=lights))
+                    update(replace(latest, lights=lights, light_report_hex=light_report_hex))
                     current = latest.target_raw
                     if current != observed:
                         record("reported", current)

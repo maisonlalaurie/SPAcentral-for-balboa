@@ -17,6 +17,7 @@ class JacuzziTemperatures:
     heat_programme: str | None = None
     lights: str | None = None
     heat_programme_raw: int | None = None
+    light_report_hex: str | None = None
 
 
 def decode_j235_status(frame: bytes) -> JacuzziTemperatures | None:
@@ -50,9 +51,11 @@ def decode_j235_status(frame: bytes) -> JacuzziTemperatures | None:
 
 def decode_j235_lights(frame: bytes) -> str | None:
     """Return on/off from the brightness in a validated CA light report."""
-    if len(frame) < 9 or frame[3:5] != b"\xaf\xca":
+    if len(frame) < 11 or frame[3:5] != b"\xaf\xca":
         return None
-    brightness = frame[6] ^ frame[5] ^ 0x59 ^ ((frame[1] - 8) % 64)
+    # Folded CA field L1 is the output brightness. The preceding byte
+    # can stay nonzero even with the lamps extinguished.
+    brightness = frame[7] ^ frame[8] ^ 1
     return "on" if brightness else "off"
 
 

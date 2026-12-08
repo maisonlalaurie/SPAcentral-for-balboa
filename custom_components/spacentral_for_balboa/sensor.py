@@ -12,7 +12,7 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.const import EntityCategory, UnitOfTemperature, UnitOfTime
+from homeassistant.const import EntityCategory, UnitOfTemperature
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -244,8 +244,6 @@ class JacuzziHeatWindowSensor(CoordinatorEntity[JacuzziCoordinator], SensorEntit
 
     _attr_has_entity_name = True
     _attr_name = "Time until heating window"
-    _attr_device_class = SensorDeviceClass.DURATION
-    _attr_native_unit_of_measurement = UnitOfTime.MINUTES
     _attr_icon = "mdi:timer-outline"
 
     def __init__(self, entry: SpaConfigEntry, coordinator: JacuzziCoordinator) -> None:
@@ -254,9 +252,13 @@ class JacuzziHeatWindowSensor(CoordinatorEntity[JacuzziCoordinator], SensorEntit
         self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, device_key(entry))})
 
     @property
-    def native_value(self) -> int | None:
+    def native_value(self) -> str | None:
         panel = self.coordinator.data
-        return minutes_until_heat_window(panel.heat_programme, panel.tub_time)
+        minutes = minutes_until_heat_window(panel.heat_programme, panel.tub_time)
+        if minutes is None:
+            return None
+        hours, remainder = divmod(minutes, 60)
+        return f"{hours}h {remainder:02d}m"
 
     @property
     def extra_state_attributes(self) -> dict[str, str | int | None]:
@@ -266,6 +268,7 @@ class JacuzziHeatWindowSensor(CoordinatorEntity[JacuzziCoordinator], SensorEntit
             "tub_time": panel.tub_time,
             "heating_programme": panel.heat_programme,
             "reported_programme_byte": None if raw is None else f"0x{raw:02X}",
+            "remaining_minutes": minutes_until_heat_window(panel.heat_programme, panel.tub_time),
             "auto_wait_minutes": minutes_until_heat_window("auto", panel.tub_time),
             "day_wait_minutes": minutes_until_heat_window("day", panel.tub_time),
             "eco_wait_minutes": minutes_until_heat_window("eco", panel.tub_time),

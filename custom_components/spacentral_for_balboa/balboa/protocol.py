@@ -26,6 +26,7 @@ async def read_protocol(
     counts = {Protocol.BALBOA: 0, Protocol.JACUZZI: 0}
     confirmed = None
     lights = None
+    light_report_hex = None
     try:
         async with asyncio.timeout(15) as deadline:
             await transport.connect()
@@ -34,6 +35,7 @@ async def read_protocol(
                     light_report = decode_j235_lights(frame)
                     if light_report is not None:
                         lights = light_report
+                        light_report_hex = frame.hex()
                         continue
                     reading = decode_j235_status(frame)
                     if reading is not None:
@@ -55,7 +57,9 @@ async def read_protocol(
                             deadline.reschedule(asyncio.get_running_loop().time() + 3)
                         confirmed = reading
                 if confirmed is not None and lights is not None:
-                    return Protocol.JACUZZI, replace(confirmed, lights=lights)
+                    return Protocol.JACUZZI, replace(
+                        confirmed, lights=lights, light_report_hex=light_report_hex
+                    )
             if confirmed is not None:
                 return Protocol.JACUZZI, confirmed
             raise ConnectionError("spa closed the connection")

@@ -27,7 +27,9 @@ class FakeSpa:
 
 def light_frame(on: bool) -> bytes:
     payload = bytearray(29)
-    payload[1] = (255 if on else 0) ^ 0x59 ^ (34 - 8)
+    # Keep the old indicator high even when the output brightness is zero.
+    payload[1] = 255 ^ 0x59 ^ (34 - 8)
+    payload[3] = (100 if on else 0) ^ 1
     return build_frame(255, b"\xaf\xca", payload)
 
 
