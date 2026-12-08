@@ -99,7 +99,7 @@ async def async_setup_entry(
     permanently unavailable leftover.
     """
     if isinstance(entry.runtime_data, JacuzziCoordinator):
-        async_add_entities([JacuzziHeaterActive(entry)])
+        async_add_entities([JacuzziHeaterActive(entry), JacuzziClearRayActive(entry)])
         return
     registry = er.async_get(hass)
     entities = []
@@ -144,3 +144,20 @@ class JacuzziHeaterActive(CoordinatorEntity[JacuzziCoordinator], BinarySensorEnt
     @property
     def is_on(self) -> bool | None:
         return self.coordinator.data.heating
+
+
+class JacuzziClearRayActive(CoordinatorEntity[JacuzziCoordinator], BinarySensorEntity):
+    """UV operation reported by the encrypted panel."""
+
+    _attr_has_entity_name = True
+    _attr_name = "CLEARRAY UV active"
+    _attr_device_class = BinarySensorDeviceClass.RUNNING
+
+    def __init__(self, entry: SpaConfigEntry) -> None:
+        super().__init__(entry.runtime_data)
+        self._attr_unique_id = entity_unique_id(entry, "clearray_uv_active")
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, device_key(entry))})
+
+    @property
+    def is_on(self) -> bool | None:
+        return self.coordinator.data.clearray_active

@@ -33,6 +33,12 @@ class JacuzziTemperatures:
     panel_alert_code: int | None = None
 
     @property
+    def clearray_active(self) -> bool | None:
+        # 0x01 matched the J-245 topside UV indicator on low circulation.
+        # 0x00 is the observed baseline; higher codes are unverified.
+        return {"0x00": False, "0x01": True}.get(self.clearray_uv_code or "")
+
+    @property
     def panel_alert(self) -> str | None:
         if self.panel_alert_code is None:
             return None
@@ -69,8 +75,6 @@ def decode_j235_status(frame: bytes) -> JacuzziTemperatures | None:
         jets_1={0: "off", 8: "low", 16: "high"}.get(pump_speed),
         jets_2="on" if pump_two else "off",
         heating=bool((frame[25] ^ frame[26] ^ 1) & 0x40),
-        # pyjacuzzi calls these two bits isUVOn. Keep their value visible
-        # until on/off transitions are independently verified on the J-245.
         clearray_uv_code=f"0x{field(7) >> 6:02X}",
         # Folded C4 fields f3 (FC) and f12 (H2O) are maintenance counters.
         filter_change_days=(frame[11] ^ frame[12] ^ 1) ^ 0xFA,
