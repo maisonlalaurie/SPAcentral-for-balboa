@@ -115,6 +115,7 @@ async def async_setup_entry(
                 ("lights", "Lights"),
                 ("heat_programme", "Heating programme"),
                 ("clearray_uv_code", "CLEARRAY UV reported code"),
+                ("panel_alert", "Panel alert"),
             )
         )
         async_add_entities(

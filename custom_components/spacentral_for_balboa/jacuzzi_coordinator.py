@@ -6,15 +6,16 @@ import asyncio
 import logging
 from datetime import timedelta
 
+from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from . import build_transport
 from .balboa import jacuzzi_controls
 from .balboa.jacuzzi_clock import set_clock
-from .balboa.jacuzzi import JacuzziTemperatures
+from .balboa.jacuzzi import MAINTENANCE_ALERTS, JacuzziTemperatures
 from .balboa.jacuzzi_setpoint import JacuzziSetpoint
 from .balboa.protocol import Protocol, read_protocol
 
@@ -40,6 +41,28 @@ class JacuzziCoordinator(DataUpdateCoordinator[JacuzziTemperatures]):
         self.pending_target: float | None = None
         entry.async_on_unload(self.cancel_adjustment)
         self.transport = build_transport(entry.data)
+
+    def register_maintenance_alerts(self, entry: ConfigEntry) -> None:
+        notification_id = f"spacentral_maintenance_{entry.entry_id}"
+        previous: int | None = None
+
+        @callback
+        def update() -> None:
+            nonlocal previous
+            code = self.data.panel_alert_code
+            if not self.last_update_success or code is None or code == previous:
+                return
+            previous = code
+            if message := MAINTENANCE_ALERTS.get(code):
+                persistent_notification.async_create(
+                    self.hass, message, title=f"{entry.title} maintenance",
+                    notification_id=notification_id,
+                )
+            else:
+                persistent_notification.async_dismiss(self.hass, notification_id)
+
+        entry.async_on_unload(self.async_add_listener(update))
+        update()
 
     async def _async_update_data(self) -> JacuzziTemperatures:
         try:

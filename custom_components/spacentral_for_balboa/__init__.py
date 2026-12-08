@@ -91,6 +91,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SpaConfigEntry) -> bool:
         await coordinator.async_config_entry_first_refresh()
         entry.runtime_data = coordinator
         await hass.config_entries.async_forward_entry_setups(entry, [Platform.SENSOR, Platform.CLIMATE, Platform.BUTTON, Platform.LIGHT, Platform.TIME, Platform.BINARY_SENSOR])
+        coordinator.register_maintenance_alerts(entry)
         entry.async_on_unload(entry.add_update_listener(_options_updated))
         return True
 

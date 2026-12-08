@@ -5,6 +5,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 
+MAINTENANCE_ALERTS = {
+    1: "Change filter",
+    2: "Change water",
+    3: "Change CLEARRAY bulb",
+}
+
+
 @dataclass(frozen=True)
 class JacuzziTemperatures:
     """Wire values; the J-235 capture uses Fahrenheit."""
@@ -23,6 +30,17 @@ class JacuzziTemperatures:
     filter_change_days: int | None = None
     water_change_days: int | None = None
     panel_display_code: int | None = None
+    panel_alert_code: int | None = None
+
+    @property
+    def panel_alert(self) -> str | None:
+        if self.panel_alert_code is None:
+            return None
+        if self.panel_alert_code == 0:
+            return "Clear"
+        return MAINTENANCE_ALERTS.get(
+            self.panel_alert_code, f"Other panel alert (0x{self.panel_alert_code:02X})"
+        )
 
 
 def decode_j235_status(frame: bytes) -> JacuzziTemperatures | None:
@@ -58,6 +76,10 @@ def decode_j235_status(frame: bytes) -> JacuzziTemperatures | None:
         filter_change_days=(frame[11] ^ frame[12] ^ 1) ^ 0xFA,
         water_change_days=(frame[29] ^ frame[30] ^ 1) if len(frame) >= 33 else None,
         panel_display_code=(frame[31] ^ frame[32] ^ 1) if len(frame) >= 35 else None,
+        # First and last payload bytes of the 0x26-length C4 report.
+        # CRC and the trailing delimiter follow the payload.
+        panel_alert_code=(frame[5] ^ frame[-3] ^ 0x26)
+        if len(frame) == 40 and frame[1] == 0x26 else None,
         heat_programme_raw=programme,
         heat_programme={32: "auto", 34: "eco", 36: "day"}.get(programme),
     )
