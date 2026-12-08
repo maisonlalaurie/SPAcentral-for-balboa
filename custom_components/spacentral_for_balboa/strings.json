@@ -90,7 +90,8 @@
           "has_blower": "Blower",
           "has_circulation_pump": "Circulation pump",
           "has_mister": "Mister",
-          "wire_unit": "Temperature units sent by the controller"
+          "wire_unit": "Temperature units sent by the controller",
+          "uv_panel_days": "UV bulb days shown on the topside (enter once and after a timer reset)"
         },
         "data_description": {
           "sync_time": "Sets the spa's clock from Home Assistant once an hour.",

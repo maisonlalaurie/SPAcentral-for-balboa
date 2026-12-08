@@ -22,6 +22,7 @@ class JacuzziTemperatures:
     clearray_uv_code: str | None = None
     filter_change_days: int | None = None
     water_change_days: int | None = None
+    panel_display_code: int | None = None
 
 
 def decode_j235_status(frame: bytes) -> JacuzziTemperatures | None:
@@ -56,6 +57,7 @@ def decode_j235_status(frame: bytes) -> JacuzziTemperatures | None:
         # Folded C4 fields f3 (FC) and f12 (H2O) are maintenance counters.
         filter_change_days=(frame[11] ^ frame[12] ^ 1) ^ 0xFA,
         water_change_days=(frame[29] ^ frame[30] ^ 1) if len(frame) >= 33 else None,
+        panel_display_code=(frame[31] ^ frame[32] ^ 1) if len(frame) >= 35 else None,
         heat_programme_raw=programme,
         heat_programme={32: "auto", 34: "eco", 36: "day"}.get(programme),
     )
@@ -90,3 +92,14 @@ def minutes_until_heat_window(programme: str | None, tub_time: str | None) -> in
     """Preserve nonnegative wait times for existing numeric attributes."""
     offset = heat_window_offset(programme, tub_time)
     return None if offset is None else max(0, offset)
+
+
+def uv_days_remaining(display: int | None, expected: int) -> int | None:
+    """Resolve the home-screen byte using a panel-confirmed calendar reference."""
+    if display is None:
+        return None
+    # The offset spa clock may cross midnight on a different local date.
+    for days in (display, display + 256):
+        if days <= 365 and abs(days - max(0, expected)) <= 1:
+            return days
+    return None

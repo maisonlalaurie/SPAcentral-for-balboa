@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import date
 from typing import Any, ClassVar
 
 from homeassistant.components.sensor import (
@@ -18,9 +19,11 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from homeassistant.util import dt as dt_util
+
 from . import SpaConfigEntry
 from .balboa import FAULT_CODES, SpaState, TemperatureUnit
-from .balboa.jacuzzi import heat_window_offset, minutes_until_heat_window
+from .balboa.jacuzzi import heat_window_offset, minutes_until_heat_window, uv_days_remaining
 from .entity import BalboaEntity
 from .const import DOMAIN
 from .identity import device_key, entity_unique_id
@@ -120,7 +123,7 @@ async def async_setup_entry(
                 ("water_change_days", "Water change days remaining"),
             )
         )
-        async_add_entities([JacuzziHeatWindowSensor(entry, entry.runtime_data)])
+        async_add_entities([JacuzziHeatWindowSensor(entry, entry.runtime_data), JacuzziBulbTimer(entry)])
         return
     state = entry.runtime_data.state
     entities: list[BalboaEntity] = [
@@ -252,6 +255,22 @@ class JacuzziMaintenanceSensor(JacuzziStatusSensor):
 
     _attr_device_class = SensorDeviceClass.DURATION
     _attr_native_unit_of_measurement = UnitOfTime.DAYS
+
+
+class JacuzziBulbTimer(JacuzziMaintenanceSensor):
+    """Read the CLEARRAY lamp countdown using its last panel calibration."""
+
+    def __init__(self, entry: SpaConfigEntry) -> None:
+        super().__init__(entry, entry.runtime_data, "uv_bulb_days", "UV bulb change days remaining")
+        reference = entry.options.get("uv_reference_date")
+        self._due = date.fromisoformat(reference) if reference else None
+
+    @property
+    def native_value(self) -> int | None:
+        if self._due is None:
+            return None
+        expected = (self._due - dt_util.now().date()).days
+        return uv_days_remaining(self.coordinator.data.panel_display_code, expected)
 
 
 class JacuzziHeatWindowSensor(CoordinatorEntity[JacuzziCoordinator], SensorEntity):

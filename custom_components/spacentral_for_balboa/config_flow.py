@@ -8,6 +8,9 @@ integration exists for and the one no other Balboa client serves.
 from __future__ import annotations
 
 import logging
+from datetime import timedelta
+
+from homeassistant.util import dt as dt_util
 from typing import Any
 
 import voluptuous as vol
@@ -390,6 +393,13 @@ class BalboaSpacentralOptionsFlow(OptionsFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         if user_input is not None:
+            if self.config_entry.data.get("controller_protocol") == Protocol.JACUZZI:
+                options = {**self.config_entry.options, **user_input}
+                days = options.pop("uv_panel_days", None)
+                if days is not None:
+                    due = dt_util.now().date() + timedelta(days=days)
+                    options["uv_reference_date"] = due.isoformat()
+                return self.async_create_entry(data=options)
             return self.async_create_entry(data=user_input)
 
         if self.config_entry.data.get("controller_protocol") == Protocol.JACUZZI:
@@ -397,7 +407,10 @@ class BalboaSpacentralOptionsFlow(OptionsFlow):
                 "wire_unit", default=self.config_entry.options.get("wire_unit", "F")
             )
             return self.async_show_form(
-                step_id="init", data_schema=vol.Schema({field: vol.In(["F", "C"])})
+                step_id="init", data_schema=vol.Schema({
+                    field: vol.In(["F", "C"]),
+                    vol.Optional("uv_panel_days"): vol.All(vol.Coerce(int), vol.Range(min=0, max=365)),
+                })
             )
 
         schema: dict[Any, Any] = {
