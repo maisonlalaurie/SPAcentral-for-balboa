@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
+from time import monotonic
 from typing import Any, ClassVar
 
 from homeassistant.components.sensor import (
@@ -14,7 +15,7 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.const import EntityCategory, UnitOfTemperature, UnitOfTime
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -264,13 +265,50 @@ class JacuzziBulbTimer(JacuzziMaintenanceSensor):
         super().__init__(entry, entry.runtime_data, "uv_bulb_days", "UV bulb change days remaining")
         reference = entry.options.get("uv_reference_date")
         self._due = date.fromisoformat(reference) if reference else None
+        self._last_match: int | None = None
+        self._matched_at = 0.0
+        self._observe()
+
+    def _observe(self) -> None:
+        if self._due is None or not self.coordinator.last_update_success:
+            return
+        expected = (self._due - dt_util.now().date()).days
+        code = self.coordinator.data.panel_display_code
+        reading = uv_days_remaining(code, expected)
+        if reading is not None:
+            self._last_match = reading
+            self._matched_at = monotonic()
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        self._observe()
+        super()._handle_coordinator_update()
 
     @property
     def native_value(self) -> int | None:
-        if self._due is None:
-            return None
-        expected = (self._due - dt_util.now().date()).days
-        return uv_days_remaining(self.coordinator.data.panel_display_code, expected)
+        # A menu visit can occupy a few 30-second polls. Expire an old
+        # value if a bulb reset or a persistent mismatch prevents readback.
+        if monotonic() - self._matched_at <= 120:
+            return self._last_match
+        return None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, str | int | None]:
+        code = self.coordinator.data.panel_display_code
+        expected = None if self._due is None else (self._due - dt_util.now().date()).days
+        if expected is None:
+            status = "calibration_required"
+        elif code is None:
+            status = "no_display_field"
+        elif uv_days_remaining(code, expected) is not None:
+            status = "matches_reference"
+        else:
+            status = "waiting_for_home_screen"
+        return {
+            "reading_status": status,
+            "panel_display_byte": None if code is None else f"0x{code:02X}",
+            "reference_days": expected,
+        }
 
 
 class JacuzziHeatWindowSensor(CoordinatorEntity[JacuzziCoordinator], SensorEntity):
