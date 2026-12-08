@@ -20,6 +20,8 @@ class JacuzziTemperatures:
     light_report_hex: str | None = None
     heating: bool | None = None
     clearray_uv_code: str | None = None
+    filter_change_days: int | None = None
+    water_change_days: int | None = None
 
 
 def decode_j235_status(frame: bytes) -> JacuzziTemperatures | None:
@@ -51,6 +53,9 @@ def decode_j235_status(frame: bytes) -> JacuzziTemperatures | None:
         # pyjacuzzi calls these two bits isUVOn. Keep their value visible
         # until on/off transitions are independently verified on the J-245.
         clearray_uv_code=f"0x{field(7) >> 6:02X}",
+        # Folded C4 fields f3 (FC) and f12 (H2O) are maintenance counters.
+        filter_change_days=(frame[11] ^ frame[12] ^ 1) ^ 0xFA,
+        water_change_days=(frame[29] ^ frame[30] ^ 1) if len(frame) >= 33 else None,
         heat_programme_raw=programme,
         heat_programme={32: "auto", 34: "eco", 36: "day"}.get(programme),
     )

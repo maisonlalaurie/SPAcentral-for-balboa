@@ -12,7 +12,7 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.const import EntityCategory, UnitOfTemperature
+from homeassistant.const import EntityCategory, UnitOfTemperature, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -111,6 +111,13 @@ async def async_setup_entry(
                 ("lights", "Lights"),
                 ("heat_programme", "Heating programme"),
                 ("clearray_uv_code", "CLEARRAY UV reported code"),
+            )
+        )
+        async_add_entities(
+            JacuzziMaintenanceSensor(entry, entry.runtime_data, key, name)
+            for key, name in (
+                ("filter_change_days", "Filter change days remaining"),
+                ("water_change_days", "Water change days remaining"),
             )
         )
         async_add_entities([JacuzziHeatWindowSensor(entry, entry.runtime_data)])
@@ -236,8 +243,15 @@ class JacuzziStatusSensor(CoordinatorEntity[JacuzziCoordinator], SensorEntity):
         self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, device_key(entry))})
 
     @property
-    def native_value(self) -> str | None:
+    def native_value(self) -> str | int | None:
         return getattr(self.coordinator.data, self._key)
+
+
+class JacuzziMaintenanceSensor(JacuzziStatusSensor):
+    """Remaining days reported by the controller's maintenance reminder."""
+
+    _attr_device_class = SensorDeviceClass.DURATION
+    _attr_native_unit_of_measurement = UnitOfTime.DAYS
 
 
 class JacuzziHeatWindowSensor(CoordinatorEntity[JacuzziCoordinator], SensorEntity):
