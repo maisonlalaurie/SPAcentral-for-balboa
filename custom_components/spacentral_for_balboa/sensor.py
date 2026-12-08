@@ -20,7 +20,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import SpaConfigEntry
 from .balboa import FAULT_CODES, SpaState, TemperatureUnit
-from .balboa.jacuzzi import minutes_until_heat_window
+from .balboa.jacuzzi import heat_window_offset, minutes_until_heat_window
 from .entity import BalboaEntity
 from .const import DOMAIN
 from .identity import device_key, entity_unique_id
@@ -254,11 +254,12 @@ class JacuzziHeatWindowSensor(CoordinatorEntity[JacuzziCoordinator], SensorEntit
     @property
     def native_value(self) -> str | None:
         panel = self.coordinator.data
-        minutes = minutes_until_heat_window(panel.heat_programme, panel.tub_time)
+        minutes = heat_window_offset(panel.heat_programme, panel.tub_time)
         if minutes is None:
             return None
-        hours, remainder = divmod(minutes, 60)
-        return f"{hours}h {remainder:02d}m"
+        hours, remainder = divmod(abs(minutes), 60)
+        sign = "-" if minutes < 0 else ""
+        return f"{sign}{hours}h {remainder:02d}m"
 
     @property
     def extra_state_attributes(self) -> dict[str, str | int | None]:

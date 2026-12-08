@@ -19,6 +19,10 @@ from .balboa.jacuzzi_setpoint import JacuzziSetpoint
 from .balboa.protocol import Protocol, read_protocol
 
 
+CLOCK_EDIT_DELAY = 5
+CLOCK_RECOVERY_SECONDS = 30
+
+
 class JacuzziCoordinator(DataUpdateCoordinator[JacuzziTemperatures]):
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         super().__init__(
@@ -29,6 +33,9 @@ class JacuzziCoordinator(DataUpdateCoordinator[JacuzziTemperatures]):
         self._io_lock = asyncio.Lock()
         self._wire_unit = entry.options.get("wire_unit", "F")
         self._adjuster = JacuzziSetpoint()
+        self._clock_lock = asyncio.Lock()
+        self._clock_generation = 0
+        self._clock_ready_at = 0.0
         self._generation = 0
         self.pending_target: float | None = None
         entry.async_on_unload(self.cancel_adjustment)
@@ -57,13 +64,27 @@ class JacuzziCoordinator(DataUpdateCoordinator[JacuzziTemperatures]):
         return self._wire_unit == "C"
 
     async def set_clock(self, hour: int, minute: int) -> None:
-        try:
+        self._clock_generation += 1
+        generation = self._clock_generation
+        loop = asyncio.get_running_loop()
+        # HA may submit the hour and minute as separate complete values.
+        await asyncio.sleep(CLOCK_EDIT_DELAY)
+        async with self._clock_lock:
+            if generation != self._clock_generation:
+                return
+            delay = self._clock_ready_at - loop.time()
+            if delay > 0:
+                await asyncio.sleep(delay)
             async with self._io_lock:
-                await set_clock(self.transport, hour, minute)
-        except (OSError, ValueError) as err:
-            raise HomeAssistantError(f"Could not set tub time: {err}") from err
-        finally:
-            await self.async_request_refresh()
+                if generation != self._clock_generation:
+                    return
+                try:
+                    await set_clock(self.transport, hour, minute)
+                except (OSError, ValueError) as err:
+                    raise HomeAssistantError(f"Could not set tub time: {err}") from err
+                finally:
+                    self._clock_ready_at = loop.time() + CLOCK_RECOVERY_SECONDS
+                    self.hass.async_create_task(self.async_request_refresh())
 
     async def press_pump(self, pump: int) -> None:
         try:

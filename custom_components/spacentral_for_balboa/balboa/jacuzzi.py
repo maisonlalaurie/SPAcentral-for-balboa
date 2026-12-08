@@ -60,8 +60,8 @@ def decode_j235_lights(frame: bytes) -> str | None:
 
 
 # J-200 heating windows are evaluated against the controller's local clock.
-def minutes_until_heat_window(programme: str | None, tub_time: str | None) -> int | None:
-    """Minutes until scheduled heating is permitted, zero inside the window."""
+def heat_window_offset(programme: str | None, tub_time: str | None) -> int | None:
+    """Minutes to opening, negative minutes elapsed inside the window."""
     if programme == "auto":
         return 0
     if programme not in ("day", "eco") or tub_time is None:
@@ -69,6 +69,13 @@ def minutes_until_heat_window(programme: str | None, tub_time: str | None) -> in
     hour, minute = map(int, tub_time.split(":"))
     now = hour * 60 + minute
     day_start, eco_start = 7 * 60, 17 * 60
-    if programme == "day":
-        return 0 if day_start <= now < eco_start else (day_start - now) % 1440
-    return eco_start - now if day_start <= now < eco_start else 0
+    start = day_start if programme == "day" else eco_start
+    length = (eco_start - day_start) if programme == "day" else (1440 - eco_start + day_start)
+    elapsed = (now - start) % 1440
+    return -elapsed if elapsed < length else 1440 - elapsed
+
+
+def minutes_until_heat_window(programme: str | None, tub_time: str | None) -> int | None:
+    """Preserve nonnegative wait times for existing numeric attributes."""
+    offset = heat_window_offset(programme, tub_time)
+    return None if offset is None else max(0, offset)
