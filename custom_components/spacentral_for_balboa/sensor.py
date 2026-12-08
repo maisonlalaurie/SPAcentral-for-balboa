@@ -110,6 +110,7 @@ async def async_setup_entry(
                 ("jets_2", "Jets 2"),
                 ("lights", "Lights"),
                 ("heat_programme", "Heating programme"),
+                ("clearray_uv_code", "CLEARRAY UV reported code"),
             )
         )
         async_add_entities([JacuzziHeatWindowSensor(entry, entry.runtime_data)])

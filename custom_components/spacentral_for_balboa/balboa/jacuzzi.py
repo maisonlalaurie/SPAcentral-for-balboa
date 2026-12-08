@@ -18,6 +18,8 @@ class JacuzziTemperatures:
     lights: str | None = None
     heat_programme_raw: int | None = None
     light_report_hex: str | None = None
+    heating: bool | None = None
+    clearray_uv_code: str | None = None
 
 
 def decode_j235_status(frame: bytes) -> JacuzziTemperatures | None:
@@ -45,6 +47,10 @@ def decode_j235_status(frame: bytes) -> JacuzziTemperatures | None:
         tub_time=f"{hour:02d}:{minute:02d}",
         jets_1={0: "off", 8: "low", 16: "high"}.get(pump_speed),
         jets_2="on" if pump_two else "off",
+        heating=bool((frame[25] ^ frame[26] ^ 1) & 0x40),
+        # pyjacuzzi calls these two bits isUVOn. Keep their value visible
+        # until on/off transitions are independently verified on the J-245.
+        clearray_uv_code=f"0x{field(7) >> 6:02X}",
         heat_programme_raw=programme,
         heat_programme={32: "auto", 34: "eco", 36: "day"}.get(programme),
     )

@@ -15,11 +15,15 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
+
 from . import SpaConfigEntry
 from .balboa import SpaState
 from .const import DOMAIN, OPT_HAS_CIRCULATION_PUMP
 from .entity import BalboaEntity
-from .identity import entity_unique_id
+from .identity import device_key, entity_unique_id
+from .jacuzzi_coordinator import JacuzziCoordinator
 
 
 def _has_circulation_pump(entry: SpaConfigEntry) -> bool:
@@ -94,6 +98,9 @@ async def async_setup_entry(
     registry, so an entry created before that was known does not keep a
     permanently unavailable leftover.
     """
+    if isinstance(entry.runtime_data, JacuzziCoordinator):
+        async_add_entities([JacuzziHeaterActive(entry)])
+        return
     registry = er.async_get(hass)
     entities = []
     for description in BINARY_SENSORS:
@@ -120,3 +127,20 @@ class BalboaBinarySensor(BalboaEntity, BinarySensorEntity):
     @property
     def is_on(self) -> bool:
         return self.entity_description.value(self.spa)
+
+
+class JacuzziHeaterActive(CoordinatorEntity[JacuzziCoordinator], BinarySensorEntity):
+    """Heater output reported by the encrypted controller."""
+
+    _attr_has_entity_name = True
+    _attr_name = "Heater active"
+    _attr_device_class = BinarySensorDeviceClass.POWER
+
+    def __init__(self, entry: SpaConfigEntry) -> None:
+        super().__init__(entry.runtime_data)
+        self._attr_unique_id = entity_unique_id(entry, "heating")
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, device_key(entry))})
+
+    @property
+    def is_on(self) -> bool | None:
+        return self.coordinator.data.heating

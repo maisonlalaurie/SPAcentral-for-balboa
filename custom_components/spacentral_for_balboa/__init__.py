@@ -90,7 +90,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SpaConfigEntry) -> bool:
         coordinator = JacuzziCoordinator(hass, entry)
         await coordinator.async_config_entry_first_refresh()
         entry.runtime_data = coordinator
-        await hass.config_entries.async_forward_entry_setups(entry, [Platform.SENSOR, Platform.CLIMATE, Platform.BUTTON, Platform.LIGHT, Platform.TIME])
+        await hass.config_entries.async_forward_entry_setups(entry, [Platform.SENSOR, Platform.CLIMATE, Platform.BUTTON, Platform.LIGHT, Platform.TIME, Platform.BINARY_SENSOR])
         entry.async_on_unload(entry.add_update_listener(_options_updated))
         return True
 
@@ -123,7 +123,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SpaConfigEntry) -> bool:
 async def async_unload_entry(hass: HomeAssistant, entry: SpaConfigEntry) -> bool:
     """Tear one spa down."""
     platforms = (
-        [Platform.SENSOR, Platform.CLIMATE, Platform.BUTTON, Platform.LIGHT, Platform.TIME]
+        [Platform.SENSOR, Platform.CLIMATE, Platform.BUTTON, Platform.LIGHT, Platform.TIME, Platform.BINARY_SENSOR]
         if entry.data.get("controller_protocol") == Protocol.JACUZZI else PLATFORMS
     )
     return await hass.config_entries.async_unload_platforms(entry, platforms)

@@ -171,6 +171,13 @@ class JacuzziClimate(CoordinatorEntity[JacuzziCoordinator], ClimateEntity):
             self._attr_min_temp, self._attr_max_temp = 65.0, 104.0
             self._attr_target_temperature_step = 1.0
 
+    @property
+    def hvac_action(self) -> HVACAction | None:
+        heating = self.coordinator.data.heating
+        if heating is None:
+            return None
+        return HVACAction.HEATING if heating else HVACAction.IDLE
+
     def _degrees(self, raw: int | None) -> float | None:
         if raw is None:
             return None
