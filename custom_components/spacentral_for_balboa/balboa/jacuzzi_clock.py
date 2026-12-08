@@ -48,10 +48,20 @@ class ClockSession:
         async with asyncio.timeout(4):
             while True:
                 after = await self.read()
-                if (after.display, after.edit) == (before.display, before.edit):
-                    continue
-                if after.display ^ self.home != screen:
-                    raise ValueError("Unexpected panel screen while setting tub time.")
+                observed = after.display ^ self.home
+                previous = before.display ^ self.home
+                if observed == previous:
+                    # A field can update while the old screen is still visible.
+                    # For navigation, only the new screen acknowledges the key.
+                    if screen != previous or after.edit == before.edit:
+                        continue
+                if observed != screen:
+                    raise ValueError(
+                        f"Unexpected panel screen after key 0x{key:02X}: "
+                        f"from {previous}, expected {screen}, got {observed} "
+                        f"(home 0x{self.home:02X}, display 0x{after.display:02X}, "
+                        f"edit 0x{after.edit:02X})."
+                    )
                 return after
 
     async def set(self, hour: int, minute: int) -> None:

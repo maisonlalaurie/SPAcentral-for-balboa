@@ -62,6 +62,20 @@ def test_clock_changes():
 
 def test_wrong_menu_aborts():
     panel = SimulatedClock(630, wrong_menu=True)
-    with pytest.raises(ValueError, match="Unexpected panel"):
+    with pytest.raises(ValueError, match="from 0, expected 7, got 42"):
         asyncio.run(panel.set(11, 30))
+    assert panel.buttons == [MENU]
+
+
+def test_edit_changes_before_menu_screen():
+    panel = SimulatedClock(630)
+    panel.home = 55
+    reports = iter([Panel(630, 55, 1), Panel(630, 55 ^ 7, 0)])
+
+    async def read():
+        return next(reports)
+
+    panel.read = read
+    result = asyncio.run(panel.press(MENU, Panel(630, 55, 0), 7))
+    assert result.display ^ panel.home == 7
     assert panel.buttons == [MENU]
